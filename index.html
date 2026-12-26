@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Neon Sentinel</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#090a12;font-family:Inter,system-ui,sans-serif;color:#fff;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;inset:0;pointer-events:none}.top{position:absolute;top:18px;left:18px;right:18px;display:flex;justify-content:space-between;align-items:flex-start}
+.brand{font-size:13px;letter-spacing:.22em;color:#9fb3d1;text-shadow:0 2px 12px #000}.brand b{display:block;color:#ff64b4;font-size:18px;letter-spacing:.12em;margin-top:3px}
+#bar{width:min(270px,38vw);text-align:right}.label{font-size:11px;letter-spacing:.18em;color:#b9c6dc;margin-bottom:7px}.track{height:10px;border:1px solid #4b5673;background:#151827;transform:skew(-12deg);overflow:hidden}.fill{height:100%;width:100%;background:linear-gradient(90deg,#ff416c,#ffb347,#71ffd3);box-shadow:0 0 16px #7fffd4}
+#cross{position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid rgba(255,255,255,.8);border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 8px #fff}
+#stage{position:absolute;left:22px;bottom:20px}.keys{font-size:10px;color:#8e9ab1;letter-spacing:.12em}.keys span{display:inline-block;padding:6px 8px;margin:3px 2px;border:1px solid #3e465e;background:rgba(10,12,22,.75);color:#d9e1f2}
+#prompt{position:absolute;left:50%;bottom:18%;transform:translateX(-50%);padding:8px 13px;background:rgba(8,10,18,.72);border:1px solid #59627d;font-size:12px;letter-spacing:.12em;opacity:0;transition:.15s}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(20,23,40,.25),rgba(5,6,12,.88));pointer-events:auto}.card{text-align:center;padding:32px 44px;max-width:520px}.card h1{margin:0 0 8px;font-size:clamp(42px,8vw,78px);line-height:.9;letter-spacing:.08em;text-shadow:0 0 30px #dc4a8a}.card p{color:#b9c4d6;line-height:1.6}.card button{margin-top:12px;border:1px solid #fd78b4;background:linear-gradient(135deg,#9d315f,#f45d9d);color:#fff;padding:14px 28px;font-weight:800;letter-spacing:.15em;cursor:pointer;box-shadow:0 8px 30px rgba(244,93,157,.25)}
+#touch{display:none}.stick,.strike{position:absolute;bottom:28px;width:96px;height:96px;border-radius:50%;border:1px solid rgba(173,203,255,.28);background:rgba(50,61,90,.25);backdrop-filter:blur(4px)}.stick{left:22px}.strike{right:22px;border-color:rgba(255,118,184,.45);background:rgba(180,55,115,.22)}.stick:after{content:'+';position:absolute;left:39px;top:22px;font-size:38px;color:#aebbd3}.strike:after{content:'⚡';position:absolute;left:31px;top:24px;font-size:38px}
+@media(max-width:700px){.top{top:10px;left:10px;right:10px}.brand{font-size:9px}.brand b{font-size:14px}#bar{width:155px}.keys{display:none}#touch{display:block}.card{padding:22px}.card p{font-size:13px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+ <div class="top"><div class="brand">SECTOR 09<b>NEON SENTINEL</b></div><div id="bar"><div class="label">ARMOR INTEGRITY <span id="pct">100%</span></div><div class="track"><div class="fill" id="fill"></div></div></div></div>
+ <div id="cross"></div><div id="stage"><div class="keys"><span>W</span><span>A</span><span>S</span><span>D</span> MOVE &nbsp; <span>MOUSE</span> AIM &nbsp; <span>CLICK</span> STRIKE &nbsp; <span>SHIFT</span> DASH</div></div><div id="prompt"></div>
+ <div id="touch"><div class="stick" id="stick"></div><div class="strike" id="strike"></div></div>
+ <div id="overlay"><div class="card"><h1>NEON<br>SENTINEL</h1><p>A hostile crew is closing in. Move fast, strike back, and keep the stolen district secure.</p><button id="start">ENTER THE ARENA</button></div></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const canvas=document.getElementById('c'),overlay=document.getElementById('overlay'),start=document.getElementById('start');
+let scene,camera,renderer,clock,hero,game=false,won=false,armor=100,hitFlash=0,lastShot=0,shake=0,lastDash=0,aimAt=null;
+const keys={},enemies=[],sparks=[],torches=[];let mobileStick={x:0,y:0};
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x090a12);scene.fog=new THREE.FogExp2(0x090a12,.025);
+ camera=new THREE.PerspectiveCamera(52,innerWidth/innerHeight,.1,100);camera.position.set(0,13,16);
+ renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+ clock=new THREE.Clock();
+ const amb=new THREE.HemisphereLight(0x7ca8ff,0x17101d,1.7);scene.add(amb);const sun=new THREE.DirectionalLight(0xffc9df,1.1);sun.position.set(-8,18,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(34,34),new THREE.MeshStandardMaterial({color:0x121522,roughness:.78,metalness:.15}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+ const grid=new THREE.GridHelper(34,34,0x7a4d88,0x25283b);grid.position.y=.012;scene.add(grid);
+ // arena edge
+ for(let i=-16;i<=16;i+=4){for(let z of [-16,16]){const p=new THREE.Mesh(new THREE.BoxGeometry(3.7,.8,.55),new THREE.MeshStandardMaterial({color:i%8===0?0x182238:0x21182c,metalness:.6,roughness:.4}));p.position.set(i,.4,z);scene.add(p)}}
+ // distant neon towers
+ for(let i=0;i<18;i++){let x=(i%6-2.5)*7,z=(Math.floor(i/6)-.8)*6;const h=3+((i*7)%7);const m=new THREE.Mesh(new THREE.BoxGeometry(2.5,h,2),new THREE.MeshStandardMaterial({color:i%3?0x15192a:0x25172b,emissive:i%3?0x15102a:0x3a102c,emissiveIntensity:.5}));m.position.set(x,h/2,z-8);scene.add(m);}
+ hero=createHero();scene.add(hero);hero.position.set(0,0,5);
+ for(let i=0;i<6;i++)spawnEnemy(i);
+ window.addEventListener('resize',resize);window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k==='shift'&&!keys[k])dash();keys[k]=true});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+ canvas.addEventListener('pointermove',e=>{const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1),camera);const ground=new THREE.Plane(new THREE.Vector3(0,1,0),0),point=new THREE.Vector3();if(ray.ray.intersectPlane(ground,point))aimAt=point});
+ canvas.addEventListener('pointerdown',e=>{if(game&&!e.target.closest?.('#touch'))strike()});
+ setupTouch();animate();
+}
+function mat(c,e=0){return new THREE.MeshStandardMaterial({color:c,roughness:.58,metalness:.25,emissive:e,emissiveIntensity:e?1:0})}
+function createHero(){const g=new THREE.Group();const skin=mat(0xf0aa98),suit=mat(0xff4d91),dark=mat(0x24283d),hair=mat(0x3a1b36),metal=mat(0xdde5ff);
+ function box(x,y,z,w,h,d,m){let q=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);q.position.set(x,y,z);q.castShadow=true;q.receiveShadow=true;g.add(q);return q}
+ const body=box(0,2.1,0,.95,1.25,.52,suit);body.name='armorOuter';box(0,2.82,.02,.72,.32,.58,hair);box(-.78,1.82,0,.18,1.05,.18,hair);box(.78,1.82,0,.18,1.05,.18,hair);
+ box(0,3.38,0,.62,.62,.58,skin);const pony=box(0,3.1,.38,.42,.9,.28,hair);
+ box(-.56,1.15,0,.28,1.3,.28,dark);box(.56,1.15,0,.28,1.3,.28,dark);box(-.56,.37,.08,.42,.42,.68,dark);box(.56,.37,.08,.42,.42,.68,dark);
+ const armL=box(-.78,2.25,.05,.28,1.15,.28,skin);const armR=box(.78,2.25,.05,.28,1.15,.28,skin);armL.name='armL';armR.name='armR';
+ const blade=new THREE.Mesh(new THREE.ConeGeometry(.09,.95,4),metal);blade.rotation.x=-Math.PI/2;blade.position.set(.85,2.45,.72);blade.castShadow=true;blade.name='blade';g.add(blade);g.blade=blade;
+ g.userData={body,pony,armL,armR,skin,suit,dark,hair};return g}
+function spawnEnemy(i){const g=new THREE.Group(),skin=mat(0xb66f5c),cloth=mat(i%2?0x3a5c82:0x6c394f),dark=mat(0x171a25);
+ function b(x,y,z,w,h,d,m){let q=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);q.position.set(x,y,z);q.castShadow=true;g.add(q);return q}
+ b(0,2.2,0,.8,1.25,.5,cloth);b(0,3.25,0,.52,.52,.5,skin);b(-.48,1.1,0,.28,1.35,.3,dark);b(.48,1.1,0,.28,1.35,.3,dark);b(-.58,2.25,.05,.26,1.05,.26,cloth);b(.58,2.25,.05,.26,1.05,.26,cloth);g.position.set((i%3-1)*7,0,(i>2?-7:-10));g.health=2;g.hit=0;g.cool=1+Math.random()*2;scene.add(g);enemies.push(g)}
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function dash(){if(!game||performance.now()-lastDash<950)return;lastDash=performance.now();const dir=new THREE.Vector3((keys.d?1:0)-(keys.a?1:0),0,(keys.s?1:0)-(keys.w?1:0));if(!dir.lengthSq())dir.set(Math.sin(hero.rotation.y),0,Math.cos(hero.rotation.y));dir.normalize();hero.position.addScaledVector(dir,2.7);for(const e of enemies)if(e.position.distanceTo(hero.position)<2.1)e.position.addScaledVector(dir,1.8);spark(hero.position)}
+function strike(){if(!game||performance.now()-lastShot<280)return;lastShot=performance.now();hero.blade.rotation.x=-Math.PI/2-.8;if(aimAt)hero.lookAt(aimAt.x,hero.position.y,aimAt.z);let best=null,bd=3.2;const facing=new THREE.Vector3(Math.sin(hero.rotation.y),0,Math.cos(hero.rotation.y));for(const e of enemies){const delta=e.position.clone().sub(hero.position);const d=delta.length();delta.y=0;if(d<bd&&facing.dot(delta.normalize())>-.1){bd=d;best=e}}if(best){best.health--;best.hit=.18;best.position.add(hero.position.clone().sub(best.position).normalize().multiplyScalar(-.8));spark(best.position);if(best.health<=0){scene.remove(best);const i=enemies.indexOf(best);if(i>=0)enemies.splice(i,1);if(!enemies.length){won=true;game=false;overlay.style.display='flex';overlay.querySelector('h1').innerHTML='DISTRICT<br>SECURE';overlay.querySelector('p').textContent='The crew has been stopped. The neon district is safe.';overlay.querySelector('button').textContent='PLAY AGAIN'}}}}
+function spark(pos){for(let i=0;i<14;i++){const q=new THREE.Mesh(new THREE.BoxGeometry(.08,.08,.08),mat(i%2?0xff4f9a:0xffd166));q.position.copy(pos).add(new THREE.Vector3((Math.random()-.5),1+Math.random()*2,(Math.random()-1)*.5));q.vel=new THREE.Vector3((Math.random()-.5)*.14,Math.random()*.14,(Math.random()-.5)*.14);scene.add(q);sparks.push(q)}}
+function damage(){armor-=25;hitFlash=.25;shake=.18;document.getElementById('fill').style.width=armor+'%';document.getElementById('pct').textContent=armor+'%';
+ const u=hero.userData;if(armor===75){u.body.scale.set(.9,1,.9);u.pony.visible=false}else if(armor===50){u.armL.visible=false}else if(armor===25){u.armR.visible=false}else if(armor<=0){game=false;overlay.style.display='flex';overlay.querySelector('h1').innerHTML='OUT OF<br>ARMOR';overlay.querySelector('p').textContent='The crew broke through. Re-enter and adjust your timing.';overlay.querySelector('button').textContent='TRY AGAIN'}
+}
+function setupTouch(){const stick=document.getElementById('stick'),rect=()=>stick.getBoundingClientRect();stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);stickMove(e)});stick.addEventListener('pointermove',e=>{if(e.buttons)stickMove(e)});stick.addEventListener('pointerup',()=>mobileStick={x:0,y:0});document.getElementById('strike').addEventListener('pointerdown',e=>{e.preventDefault();strike()});function stickMove(e){const r=rect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),l=Math.hypot(dx,dy)||1;mobileStick={x:dx/l,y:dy/l}}}
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.033);if(game){const speed=7*dt,v=new THREE.Vector3((keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+mobileStick.x,0,(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+mobileStick.y);if(v.lengthSq())v.normalize();hero.position.addScaledVector(v,speed);hero.position.x=Math.max(-14.5,Math.min(14.5,hero.position.x));hero.position.z=Math.max(-14.5,Math.min(14.5,hero.position.z));if(v.lengthSq())hero.rotation.y=Math.atan2(v.x,v.z);hero.blade.rotation.x+=(-Math.PI/2-hero.blade.rotation.x)*.18;
+ for(const e of enemies){e.hit=Math.max(0,e.hit-dt);e.cool-=dt;const d=hero.position.distanceTo(e.position),dir=hero.position.clone().sub(e.position);dir.y=0;if(d>1.7&&d<18){dir.normalize();e.position.addScaledVector(dir,dt*(1.7+(3-d)*.08));e.lookAt(hero.position.x,e.position.y,hero.position.z)}if(d<1.55&&e.cool<=0){e.cool=1.35;damage();e.position.addScaledVector(dir.normalize(),-.8)}}}
+ hitFlash=Math.max(0,hitFlash-dt);shake=Math.max(0,shake-dt);renderer.domElement.style.filter=hitFlash>0?'saturate(1.5) brightness(1.35)':'none';
+ for(let i=sparks.length-1;i>=0;i--){const q=sparks[i];q.vel.y-=.008;q.position.add(q.vel);if(q.position.y<.1){scene.remove(q);sparks.splice(i,1)}}
+ camera.position.x+=(hero.position.x-camera.position.x)*.035;camera.position.z+=(hero.position.z+16-camera.position.z)*.035;camera.position.y=13+(shake?Math.sin(performance.now()*.08)*shake*3:0);camera.lookAt(hero.position.x,1.5,hero.position.z);
+ renderer.render(scene,camera)}
+start.onclick=()=>{if(won||armor<=0){location.reload();return}armor=100;game=true;overlay.style.display='none'};
+init();
+</script>
+</body>
+</html>
